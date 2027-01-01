@@ -14,6 +14,7 @@ ToolFn = Callable[..., Awaitable[Any]]
 
 async def discover_tools() -> dict[str, ToolFn]:
     """Return {tool_name: callable} for every tool the MCP server exposes."""
+    import app.mcp_server.tools  # noqa: F401  (side effect: registers all tools)
     from app.mcp_server.server import TOOL_REGISTRY
 
     return dict(TOOL_REGISTRY)
