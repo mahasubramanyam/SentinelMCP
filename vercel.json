@@ -3,8 +3,14 @@
   "buildCommand": "cd frontend && npm install && npm run build",
   "outputDirectory": "frontend/dist",
   "framework": null,
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "backend/app/**",
+      "maxDuration": 60
+    }
+  },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "https://YOUR-BACKEND-URL/$1" }
+    { "source": "/api/(.*)", "destination": "/api" }
   ],
   "headers": [
     {
