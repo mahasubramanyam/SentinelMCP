@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request
 
 from app.core.schemas import AuditRecord, ChatRequest, ChatResponse, SecurityAlert
 from app.guardrails import InputFirewall, OutputSanitizer
+from app.observability.langfuse_client import trace_chat
 from app.services.orchestrator import run_chat
 
 router = APIRouter(tags=["chat"])
@@ -50,6 +51,7 @@ async def chat(request: Request, payload: ChatRequest) -> ChatResponse:
 
     # 3) Audit (sanitized prompt only — raw PII never hits the log either).
     await _audit(request, trace_id, payload.user_id, sanitized_prompt=fw.sanitized_text, resp=resp, blocked=False)
+    trace_chat(trace_id, payload.user_id, fw.sanitized_text, resp.answer, resp.tools_used, resp.alerts, resp.latency_ms)
     return resp
 
 

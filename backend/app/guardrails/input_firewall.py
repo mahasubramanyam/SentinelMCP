@@ -124,9 +124,13 @@ class InputFirewall:
             ))
             return FirewallResult(sanitized_text="", blocked=True, alerts=alerts, redacted=[])
 
-        # 2) PII redaction.
+        # 2) PII redaction. Presidio first, then regex supplement:
+        # Presidio's SSN recognizer rejects checksum-invalid SSNs, but a
+        # real leak attempt shouldn't depend on the digits being "valid".
         if self._analyzer is not None:
             sanitized, entities = self._redact_presidio(text)
+            sanitized, extra = self._redact_regex(sanitized)
+            entities = sorted(set(entities) | set(extra))
         else:
             sanitized, entities = self._redact_regex(text)
 
