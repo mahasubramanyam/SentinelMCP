@@ -1,0 +1,1 @@
+"""SentinelMCP application package."""
