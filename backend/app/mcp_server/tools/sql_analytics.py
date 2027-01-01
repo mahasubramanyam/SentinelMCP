@@ -54,10 +54,11 @@ async def run_analytics_query(sql: str) -> dict:
     except ValueError as exc:
         return {"ok": False, "error": str(exc), "rows": []}
 
-    if _engine is None:
-        _engine = create_async_engine(settings.analytics_database_url, pool_pre_ping=True)
-
     try:
+        global _engine
+        if _engine is None:
+            _engine = create_async_engine(settings.analytics_database_url, pool_pre_ping=True)
+
         from sqlalchemy import text
 
         async with _engine.connect() as conn:

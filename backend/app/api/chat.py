@@ -29,7 +29,7 @@ def _get_firewall() -> InputFirewall:
 async def chat(request: Request, payload: ChatRequest) -> ChatResponse:
     started = time.perf_counter()
     trace_id = str(uuid.uuid4())
-    tools = getattr(request.app.state, "tools", {})
+    tools = await _get_tools(request)
 
     # 1) Input firewall — block injections, redact PII.
     fw = _get_firewall().check(payload.message)
@@ -63,6 +63,17 @@ async def chat(request: Request, payload: ChatRequest) -> ChatResponse:
     await _audit(request, trace_id, payload.user_id, sanitized_prompt=fw.sanitized_text, resp=resp, blocked=False)
     trace_chat(trace_id, payload.user_id, fw.sanitized_text, resp.answer, resp.tools_used, resp.alerts, resp.latency_ms)
     return resp
+
+
+async def _get_tools(request: Request) -> dict:
+    """Tools are discovered at startup; on serverless (no lifespan) do it lazily."""
+    tools = getattr(request.app.state, "tools", None)
+    if not tools:
+        from app.mcp_server.registry import discover_tools
+
+        tools = await discover_tools()
+        request.app.state.tools = tools
+    return tools
 
 
 async def _audit(request: Request, trace_id: str, user_id: str, sanitized_prompt: str,

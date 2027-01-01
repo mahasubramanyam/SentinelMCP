@@ -10,8 +10,11 @@ from __future__ import annotations
 import re
 import time
 
+from app.core.config import get_settings
 from app.core.schemas import ChatResponse, SecurityAlert, Source
 from app.services import llm
+
+settings = get_settings()
 
 _SQL_HINTS = ("how many", "revenue", "count", "total", "sales", "orders", "trend", "analytics", "top ")
 _TICKET_HINTS = ("create a ticket", "open a ticket", "report a problem", "help me", "broken", "issue with")
@@ -72,6 +75,16 @@ async def run_chat(message: str, tools: dict, sanitizer=None) -> ChatResponse:
     if not context:
         answer = "I couldn't find anything relevant in the internal sources for that question."
         return ChatResponse(answer=answer, sources=sources, tools_used=tools_used, grounded=False, latency_ms=_ms(started))
+
+    # Degraded-but-honest mode: no LLM credential configured (e.g. a preview
+    # deployment). Show the retrieved evidence verbatim instead of erroring.
+    if not (settings.anthropic_api_key or (settings.llm_fallback_base_url and settings.llm_fallback_api_key)):
+        bullets = "\n".join(f"- {s.title}: {s.snippet[:220]}" for s in sources[:3])
+        answer = (
+            "No LLM provider is configured on this deployment, so no answer was generated. "
+            "Retrieved evidence:\n" + bullets
+        )
+        return ChatResponse(answer=answer, sources=sources, tools_used=tools_used, latency_ms=_ms(started))
 
     result = await llm.complete(
         system=(
