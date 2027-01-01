@@ -44,7 +44,17 @@ async def chat(request: Request, payload: ChatRequest) -> ChatResponse:
         return resp
 
     # 2) Orchestrated tool use + generation on the SANITIZED prompt only.
-    resp = await run_chat(fw.sanitized_text, tools, sanitizer=_sanitizer)
+    try:
+        resp = await run_chat(fw.sanitized_text, tools, sanitizer=_sanitizer)
+    except RuntimeError as exc:
+        resp = ChatResponse(
+            answer=f"Retrieval/config issue: {exc}",
+            alerts=fw.alerts,
+            trace_id=trace_id,
+            latency_ms=round((time.perf_counter() - started) * 1000, 1),
+        )
+        await _audit(request, trace_id, payload.user_id, sanitized_prompt=fw.sanitized_text, resp=resp, blocked=False)
+        return resp
     resp.trace_id = trace_id
     resp.alerts = fw.alerts + resp.alerts
     resp.latency_ms = round((time.perf_counter() - started) * 1000, 1)
