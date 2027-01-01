@@ -10,6 +10,8 @@ Every prompt passes an **input firewall** (PII redaction + prompt-injection bloc
 ![MCP](https://img.shields.io/badge/MCP-Python%20SDK-1f2937)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
+**🔗 Live demo:** <https://sentinel-mcp-kappa.vercel.app> — deployed on Vercel's serverless light profile (no LLM key configured yet: injection blocking, PII redaction, ticket stubs and retrieval-only evidence work live; add `ANTHROPIC_API_KEY` in the Vercel project to enable generated answers).
+
 ---
 
 ## Table of contents
@@ -229,8 +231,10 @@ The repository root is the Vercel project: Vercel builds the static frontend fro
 ```bash
 npm i -g vercel
 vercel login
-vercel --prod
+vercel --prod --name sentinel-mcp    # lowercase name required by Vercel
 ```
+
+Current production deployment: <https://sentinel-mcp-kappa.vercel.app> (`/api/health` for tool + guardrail status).
 
 Then set environment variables in the Vercel dashboard (Project → Settings → Environment Variables), e.g. `ANTHROPIC_API_KEY`, and redeploy.
 
