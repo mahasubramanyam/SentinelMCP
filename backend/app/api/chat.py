@@ -1,16 +1,70 @@
-"""Chat endpoint — full pipeline (firewall -> MCP tools -> sanitizer) lands in steps 2-3."""
+"""Chat endpoint: firewall -> orchestrator -> sanitizer -> audit."""
+
+import time
+import uuid
 
 from fastapi import APIRouter, Request
 
-from app.core.schemas import ChatRequest, ChatResponse
+from app.core.schemas import AuditRecord, ChatRequest, ChatResponse, SecurityAlert
+from app.guardrails import InputFirewall, OutputSanitizer
+from app.services.orchestrator import run_chat
 
 router = APIRouter(tags=["chat"])
+
+# Singletons — Presidio engine construction is expensive; build once at import
+# when enabled, otherwise the firewall falls back to regex redaction.
+_firewall: InputFirewall | None = None
+_sanitizer = OutputSanitizer()
+
+
+def _get_firewall() -> InputFirewall:
+    global _firewall
+    if _firewall is None:
+        _firewall = InputFirewall()
+    return _firewall
 
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(request: Request, payload: ChatRequest) -> ChatResponse:
-    # Replaced by the orchestrator in Step 2/3; kept minimal so the skeleton runs.
-    return ChatResponse(
-        answer="SentinelMCP backend is running. The guardrailed chat pipeline is being wired up next.",
-        tools_used=[],
-    )
+    started = time.perf_counter()
+    trace_id = str(uuid.uuid4())
+    tools = getattr(request.app.state, "tools", {})
+
+    # 1) Input firewall — block injections, redact PII.
+    fw = _get_firewall().check(payload.message)
+    if fw.blocked:
+        resp = ChatResponse(
+            answer="I can't process that request — it was blocked by the security firewall.",
+            alerts=fw.alerts,
+            trace_id=trace_id,
+            latency_ms=round((time.perf_counter() - started) * 1000, 1),
+        )
+        await _audit(request, trace_id, payload.user_id, sanitized_prompt="", resp=resp, blocked=True)
+        return resp
+
+    # 2) Orchestrated tool use + generation on the SANITIZED prompt only.
+    resp = await run_chat(fw.sanitized_text, tools, sanitizer=_sanitizer)
+    resp.trace_id = trace_id
+    resp.alerts = fw.alerts + resp.alerts
+    resp.latency_ms = round((time.perf_counter() - started) * 1000, 1)
+
+    # 3) Audit (sanitized prompt only — raw PII never hits the log either).
+    await _audit(request, trace_id, payload.user_id, sanitized_prompt=fw.sanitized_text, resp=resp, blocked=False)
+    return resp
+
+
+async def _audit(request: Request, trace_id: str, user_id: str, sanitized_prompt: str,
+                 resp: ChatResponse, blocked: bool) -> None:
+    store = getattr(request.app.state, "audit_store", None)
+    if store is None:
+        return
+    await store.record(AuditRecord(
+        trace_id=trace_id,
+        user_id=user_id,
+        sanitized_prompt=sanitized_prompt,
+        tools_invoked=resp.tools_used,
+        sources=[s.model_dump() for s in resp.sources],
+        alerts=[a.model_dump() for a in resp.alerts],
+        latency_ms=resp.latency_ms,
+        blocked=blocked,
+    ))
